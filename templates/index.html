@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Network Analyzer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            background: #0a0e27;
+            color: #e0e0e0;
+            min-height: 100vh;
+            padding: 20px;
+            position: relative;
+            overflow-x: hidden;
+        }
+        
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: 
+                radial-gradient(circle at 20% 50%, rgba(0, 255, 135, 0.05) 0%, transparent 50%),
+                radial-gradient(circle at 80% 80%, rgba(0, 150, 255, 0.05) 0%, transparent 50%);
+            pointer-events: none;
+            z-index: 0;
+        }
+        
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            position: relative;
+            z-index: 1;
+        }
+        
+        h1 {
+            color: #00ff87;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 36px;
+            text-shadow: 0 0 20px rgba(0, 255, 135, 0.5);
+            letter-spacing: 2px;
+            font-weight: 300;
+        }
+        
+        .cyber-line {
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #00ff87, transparent);
+            margin-bottom: 30px;
+            box-shadow: 0 0 10px rgba(0, 255, 135, 0.5);
+        }
+        
+        .controls {
+            background: rgba(15, 23, 42, 0.8);
+            padding: 25px;
+            border-radius: 12px;
+            margin-bottom: 25px;
+            border: 1px solid rgba(0, 255, 135, 0.2);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+        
+        .controls-row {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        select, button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-family: 'Consolas', monospace;
+            font-weight: 600;
+        }
+        
+        select {
+            background: rgba(30, 41, 59, 0.8);
+            color: #00ff87;
+            border: 1px solid rgba(0, 255, 135, 0.3);
+        }
+        
+        select:focus {
+            outline: none;
+            border-color: #00ff87;
+            box-shadow: 0 0 15px rgba(0, 255, 135, 0.3);
+        }
+        
+        button {
+            background: linear-gradient(135deg, #00ff87, #00d9ff);
+            color: #0a0e27;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        button::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+            transition: left 0.5s;
+        }
+        
+        button:hover::before {
+            left: 100%;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(0, 255, 135, 0.4);
+        }
+        
+        button:disabled {
+            background: rgba(100, 100, 100, 0.3);
+            color: #666;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        button:disabled::before {
+            display: none;
+        }
+        
+        .status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-weight: bold;
+            margin-left: auto;
+            font-size: 12px;
+            letter-spacing: 1px;
+        }
+        
+        .status::before {
+            content: '';
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        
+        .status.running {
+            background: rgba(16, 185, 129, 0.2);
+            color: #10b981;
+            border: 1px solid #10b981;
+        }
+        
+        .status.running::before {
+            background: #10b981;
+            box-shadow: 0 0 10px #10b981;
+        }
+        
+        .status.stopped {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+            border: 1px solid #ef4444;
+        }
+        
+        .status.stopped::before {
+            background: #ef4444;
+        }
+        
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .card {
+            background: rgba(15, 23, 42, 0.6);
+            padding: 25px;
+            border-radius: 12px;
+            border: 1px solid rgba(0, 255, 135, 0.2);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            transition: all 0.3s;
+        }
+        
+        .card:hover {
+            border-color: rgba(0, 255, 135, 0.5);
+            box-shadow: 0 8px 32px rgba(0, 255, 135, 0.1);
+        }
+        
+        .card h2 {
+            color: #00ff87;
+            margin-bottom: 20px;
+            font-size: 16px;
+            border-bottom: 2px solid rgba(0, 255, 135, 0.3);
+            padding-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-weight: 300;
+        }
+        
+        .stat-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+        }
+        
+        .stat-item {
+            background: rgba(30, 41, 59, 0.5);
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            border: 1px solid rgba(0, 255, 135, 0.1);
+            transition: all 0.3s;
+        }
+        
+        .stat-item:hover {
+            border-color: rgba(0, 255, 135, 0.5);
+            transform: translateY(-3px);
+        }
+        
+        .stat-value {
+            font-size: 28px;
+            font-weight: bold;
+            background: linear-gradient(135deg, #00ff87, #00d9ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .stat-label {
+            font-size: 11px;
+            color: #94a3b8;
+            margin-top: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .packet-list, .connection-list {
+            max-height: 350px;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: #00ff87 rgba(30, 41, 59, 0.5);
+        }
+        
+        .packet-list::-webkit-scrollbar, .connection-list::-webkit-scrollbar {
+            width: 8px;
+        }
+        
+        .packet-list::-webkit-scrollbar-track, .connection-list::-webkit-scrollbar-track {
+            background: rgba(30, 41, 59, 0.5);
+            border-radius: 10px;
+        }
+        
+        .packet-list::-webkit-scrollbar-thumb, .connection-list::-webkit-scrollbar-thumb {
+            background: #00ff87;
+            border-radius: 10px;
+        }
+        
+        .packet-item, .connection-item {
+            padding: 12px;
+            border-bottom: 1px solid rgba(0, 255, 135, 0.1);
+            font-size: 12px;
+            transition: all 0.2s;
+            font-family: 'Consolas', monospace;
+        }
+        
+        .packet-item:hover, .connection-item:hover {
+            background: rgba(0, 255, 135, 0.05);
+            border-left: 3px solid #00ff87;
+            padding-left: 15px;
+        }
+        
+        .protocol-badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: bold;
+            margin-right: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .tcp { 
+            background: rgba(59, 130, 246, 0.3); 
+            color: #60a5fa;
+            border: 1px solid #3b82f6;
+        }
+        .udp { 
+            background: rgba(16, 185, 129, 0.3); 
+            color: #34d399;
+            border: 1px solid #10b981;
+        }
+        .icmp { 
+            background: rgba(245, 158, 11, 0.3); 
+            color: #fbbf24;
+            border: 1px solid #f59e0b;
+        }
+        .other { 
+            background: rgba(107, 114, 128, 0.3); 
+            color: #9ca3af;
+            border: 1px solid #6b7280;
+        }
+        
+        .chart-container {
+            position: relative;
+            height: 280px;
+        }
+        
+        .full-width {
+            grid-column: 1 / -1;
+        }
+        
+        .alert-section {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 15px;
+        }
+        
+        .alert-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px;
+            background: rgba(239, 68, 68, 0.05);
+            border-radius: 6px;
+            margin-bottom: 8px;
+            font-size: 12px;
+        }
+        
+        .alert-icon {
+            color: #ef4444;
+            font-weight: bold;
+        }
+        
+        .export-btn {
+            background: linear-gradient(135deg, #8b5cf6, #ec4899);
+        }
+        
+        .filter-section {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .filter-input {
+            flex: 1;
+            min-width: 200px;
+            padding: 10px;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid rgba(0, 255, 135, 0.3);
+            border-radius: 6px;
+            color: #00ff87;
+            font-family: 'Consolas', monospace;
+        }
+        
+        .filter-input::placeholder {
+            color: #64748b;
+        }
+        
+        .filter-input:focus {
+            outline: none;
+            border-color: #00ff87;
+            box-shadow: 0 0 10px rgba(0, 255, 135, 0.2);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1> NETWORK ANALYZER </h1>
+        <div class="cyber-line"></div>
+        
+        <div class="controls">
+            <div class="controls-row">
+                <select id="interface">
+                    <option value="">Loading interfaces...</option>
+                </select>
+                <button id="startBtn" onclick="startCapture()">⚡ Start Capture</button>
+                <button id="stopBtn" onclick="stopCapture()" disabled>⏹ Stop Capture</button>
+                <button onclick="resetStats()">🔄 Reset</button>
+                <button class="export-btn" onclick="exportData()">💾 Export CSV</button>
+                <span id="status" class="status stopped">OFFLINE</span>
+            </div>
+            
+            <div class="filter-section">
+                <input type="text" id="filterIP" class="filter-input" placeholder="Filter by IP address...">
+                <select id="filterProtocol" class="filter-input">
+                    <option value="">All Protocols</option>
+                    <option value="TCP">TCP</option>
+                    <option value="UDP">UDP</option>
+                    <option value="ICMP">ICMP</option>
+                </select>
+            </div>
+        </div>
+        
+        <div class="dashboard">
+            <div class="card">
+                <h2>⚡ Live Statistics</h2>
+                <div class="stat-grid">
+                    <div class="stat-item">
+                        <div class="stat-value" id="totalPackets">0</div>
+                        <div class="stat-label">Total Packets</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="totalBytes">0 KB</div>
+                        <div class="stat-label">Data Transferred</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="tcpCount">0</div>
+                        <div class="stat-label">TCP Packets</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="udpCount">0</div>
+                        <div class="stat-label">UDP Packets</div>
+                    </div>
+                </div>
+                
+                <div class="alert-section" id="alertSection" style="display: none;">
+                    <h3 style="color: #ef4444; font-size: 14px; margin-bottom: 10px;">⚠ ALERTS</h3>
+                    <div id="alertList"></div>
+                </div>
+            </div>
+            
+            <div class="card full-width">
+                <h2>📊 Packet Rate Timeline</h2>
+                <div class="chart-container">
+                    <canvas id="packetRateChart"></canvas>
+                </div>
+            </div>
+            
+            <div class="card">
+                <h2>🔬 Protocol Distribution</h2>
+                <div class="chart-container">
+                    <canvas id="protocolChart"></canvas>
+                </div>
+            </div>
+            
+            <div class="card">
+                <h2>🔌 Top Ports & Services</h2>
+                <div id="portList" class="connection-list"></div>
+            </div>
+            
+            <div class="card">
+                <h2>📡 Recent Packets</h2>
+                <div id="packetList" class="packet-list"></div>
+            </div>
+            
+            <div class="card full-width">
+                <h2>🌐 Active Connections</h2>
+                <div id="connectionList" class="connection-list"></div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        let updateInterval;
+        let packetRateChart;
+        let protocolChart;
+        let alerts = [];
+        let allPackets = [];
+        let allConnections = [];
+        
+        // Initialize charts with dark theme
+        function initCharts() {
+            Chart.defaults.color = '#94a3b8';
+            Chart.defaults.borderColor = 'rgba(0, 255, 135, 0.1)';
+            
+            const packetRateCtx = document.getElementById('packetRateChart').getContext('2d');
+            packetRateChart = new Chart(packetRateCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Packets/sec',
+                        data: [],
+                        borderColor: '#00ff87',
+                        backgroundColor: 'rgba(0, 255, 135, 0.1)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { 
+                            beginAtZero: true,
+                            grid: { color: 'rgba(0, 255, 135, 0.1)' }
+                        },
+                        x: {
+                            grid: { color: 'rgba(0, 255, 135, 0.1)' }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            labels: { color: '#00ff87' }
+                        }
+                    }
+                }
+            });
+            
+            const protocolCtx = document.getElementById('protocolChart').getContext('2d');
+            protocolChart = new Chart(protocolCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['TCP', 'UDP', 'ICMP', 'Other'],
+                    datasets: [{
+                        data: [0, 0, 0, 0],
+                        backgroundColor: [
+                            'rgba(59, 130, 246, 0.8)',
+                            'rgba(16, 185, 129, 0.8)',
+                            'rgba(245, 158, 11, 0.8)',
+                            'rgba(107, 114, 128, 0.8)'
+                        ],
+                        borderColor: [
+                            '#3b82f6',
+                            '#10b981',
+                            '#f59e0b',
+                            '#6b7280'
+                        ],
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Load network interfaces
+        async function loadInterfaces() {
+            const response = await fetch('/api/interfaces');
+            const data = await response.json();
+            const select = document.getElementById('interface');
+            select.innerHTML = '<option value="">◈ Auto-detect Interface</option>';
+            data.interfaces.forEach(iface => {
+                select.innerHTML += `<option value="${iface}">🔌 ${iface}</option>`;
+            });
+        }
+        
+        // Start capture
+        async function startCapture() {
+            const interface = document.getElementById('interface').value;
+            const response = await fetch('/api/start', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({interface: interface || null})
+            });
+            
+            if (response.ok) {
+                document.getElementById('startBtn').disabled = true;
+                document.getElementById('stopBtn').disabled = false;
+                document.getElementById('status').className = 'status running';
+                document.getElementById('status').textContent = 'ONLINE';
+                updateInterval = setInterval(updateStats, 1000);
+            } else {
+                const data = await response.json();
+                alert('❌ Error: ' + (data.message || data.error));
+            }
+        }
+        
+        // Stop capture
+        async function stopCapture() {
+            await fetch('/api/stop', {method: 'POST'});
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+            document.getElementById('status').className = 'status stopped';
+            document.getElementById('status').textContent = 'OFFLINE';
+            clearInterval(updateInterval);
+        }
+        
+        // Reset stats
+        async function resetStats() {
+            await fetch('/api/reset', {method: 'POST'});
+            alerts = [];
+            updateStats();
+        }
+        
+        // Detect anomalies
+        function detectAnomalies(data) {
+            alerts = [];
+            
+            // High packet rate alert
+            if (data.packet_rate.length > 0) {
+                const lastRate = data.packet_rate[data.packet_rate.length - 1].count;
+                if (lastRate > 1000) {
+                    alerts.push(`High traffic detected: ${lastRate} packets/sec`);
+                }
+            }
+            
+            // Suspicious connection count
+            data.top_connections.forEach(conn => {
+                if (conn.count > 500) {
+                    alerts.push(`Suspicious activity: ${conn.connection} (${conn.count} packets)`);
+                }
+            });
+            
+            // Update alert display
+            const alertSection = document.getElementById('alertSection');
+            const alertList = document.getElementById('alertList');
+            
+            if (alerts.length > 0) {
+                alertSection.style.display = 'block';
+                alertList.innerHTML = alerts.map(alert => `
+                    <div class="alert-item">
+                        <span class="alert-icon">⚠</span>
+                        <span>${alert}</span>
+                    </div>
+                `).join('');
+            } else {
+                alertSection.style.display = 'none';
+            }
+        }
+        
+        // Filter packets
+        function applyFilters(packets) {
+            const ipFilter = document.getElementById('filterIP').value.toLowerCase();
+            const protocolFilter = document.getElementById('filterProtocol').value;
+            
+            return packets.filter(p => {
+                const matchIP = !ipFilter || p.src.includes(ipFilter) || p.dst.includes(ipFilter);
+                const matchProtocol = !protocolFilter || p.protocol === protocolFilter;
+                return matchIP && matchProtocol;
+            });
+        }
+        
+        // Export data to CSV
+        function exportData() {
+            let csv = 'Time,Source IP,Destination IP,Protocol,Size (bytes)\n';
+            allPackets.forEach(p => {
+                csv += `${p.time},${p.src},${p.dst},${p.protocol},${p.size}\n`;
+            });
+            
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `network_capture_${new Date().toISOString()}.csv`;
+            a.click();
+        }
+        
+        // Update statistics
+        async function updateStats() {
+            const response = await fetch('/api/stats');
+            const data = await response.json();
+            
+            allPackets = data.recent_packets;
+            allConnections = data.top_connections;
+            
+            // Detect anomalies
+            detectAnomalies(data);
+            
+            // Update stat cards
+            document.getElementById('totalPackets').textContent = data.stats.total_packets.toLocaleString();
+            document.getElementById('totalBytes').textContent = (data.stats.total_bytes / 1024).toFixed(2) + ' KB';
+            document.getElementById('tcpCount').textContent = data.stats.tcp.toLocaleString();
+            document.getElementById('udpCount').textContent = data.stats.udp.toLocaleString();
+            
+            // Update protocol chart
+            protocolChart.data.datasets[0].data = [
+                data.stats.tcp,
+                data.stats.udp,
+                data.stats.icmp,
+                data.stats.other
+            ];
+            protocolChart.update('none');
+            
+            // Update packet rate chart
+            if (data.packet_rate && data.packet_rate.length > 0) {
+                packetRateChart.data.labels = data.packet_rate.map(p => 
+                    new Date(p.time * 1000).toLocaleTimeString()
+                );
+                packetRateChart.data.datasets[0].data = data.packet_rate.map(p => p.count);
+                packetRateChart.update('none');
+            }
+            
+            // Apply filters
+            const filteredPackets = applyFilters(data.recent_packets);
+            
+            // Update recent packets
+            const packetList = document.getElementById('packetList');
+            packetList.innerHTML = filteredPackets.map(p => `
+                <div class="packet-item">
+                    <span class="protocol-badge ${p.protocol.toLowerCase()}">${p.protocol}</span>
+                    <strong>${p.time}</strong> | 
+                    ${p.src}${p.src_port ? ':' + p.src_port : ''} → 
+                    ${p.dst}${p.dst_port ? ':' + p.dst_port : ''}
+                    ${p.service ? '<span style="color: #00ff87; font-weight: bold;"> [' + p.service + ']</span>' : ''} | 
+                    ${p.size} bytes
+                    ${p.flags ? '<span style="color: #fbbf24; font-size: 10px;"> ' + p.flags + '</span>' : ''}
+                </div>
+            `).join('') || '<div style="padding: 20px; text-align: center; color: #64748b;">No packets match filter</div>';
+            
+            // Update top ports
+            const portList = document.getElementById('portList');
+            if (data.top_ports && data.top_ports.length > 0) {
+                portList.innerHTML = data.top_ports.map(p => `
+                    <div class="connection-item">
+                        <strong style="color: #00ff87;">Port ${p.port}</strong>
+                        <span style="color: #60a5fa; margin-left: 10px;">${p.service}</span> | 
+                        <span style="color: #94a3b8;">Packets: ${p.count.toLocaleString()}</span>
+                    </div>
+                `).join('');
+            } else {
+                portList.innerHTML = '<div style="padding: 20px; text-align: center; color: #64748b;">No port data yet</div>';
+            }
+            
+            // Update connections
+            const connectionList = document.getElementById('connectionList');
+            connectionList.innerHTML = data.top_connections.map(c => `
+                <div class="connection-item">
+                    <span class="protocol-badge ${c.protocol.toLowerCase()}">${c.protocol}</span>
+                    <strong>${c.connection}</strong>
+                    ${c.port_count > 0 ? '<span style="color: #fbbf24;"> [' + c.port_count + ' ports]</span>' : ''} | 
+                    Packets: ${c.count.toLocaleString()} | 
+                    Data: ${(c.bytes / 1024).toFixed(2)} KB | 
+                    Last: ${c.last_seen}
+                    ${c.ports && c.ports.length > 0 ? '<br><span style="color: #64748b; font-size: 10px; margin-left: 60px;">Ports: ' + c.ports.slice(0, 5).join(', ') + (c.ports.length > 5 ? '...' : '') + '</span>' : ''}
+                </div>
+            `).join('');
+        }
+        
+        // Apply filters on input change
+        document.getElementById('filterIP').addEventListener('input', updateStats);
+        document.getElementById('filterProtocol').addEventListener('change', updateStats);
+        
+        // Initialize on load
+        window.onload = () => {
+            initCharts();
+            loadInterfaces();
+        };
+    </script>
+</body>
+</html>
